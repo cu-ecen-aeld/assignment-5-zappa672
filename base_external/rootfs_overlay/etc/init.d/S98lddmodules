@@ -1,0 +1,113 @@
+#!/bin/sh
+
+kernel_version=$(uname -r)
+
+faulty_load() {
+  echo "Loading faulty kernel module"
+
+  insmod /lib/modules/${kernel_version}/updates/faulty.ko
+
+  major=$(awk "\$2==\"faulty\" {print \$1}" /proc/devices)
+
+  if [ ! -z ${major} ]; then
+    echo "Remove any existing /dev node for /dev/faulty"
+    rm -f /dev/faulty
+    echo "Add a node for our device at /dev/faulty using mknod"
+    mknod /dev/faulty c $major 0
+    echo "Change access mode to 664"
+    chmod 664 /dev/faulty
+  else
+      echo "No device found in /proc/devices for driver ${module} (this driver may not allocate a device)"
+  fi
+}
+
+faulty_unload() {
+  echo "Unloading faulty kernel module"
+  rmmod faulty
+  rm -f /dev/faulty
+}
+
+scull_load() {
+  echo "Loading scull kernel module"
+
+  insmod /lib/modules/${kernel_version}/updates/scull.ko
+
+  # retrieve major number
+  major=$(awk "\$2==\"scull\" {print \$1}" /proc/devices)
+
+  # Remove stale nodes and replace them, then give gid and perms
+  # Usually the script is shorter, it's scull that has several devices in it.
+
+  rm -f /dev/scull[0-3]
+  mknod /dev/scull0 c $major 0
+  mknod /dev/scull1 c $major 1
+  mknod /dev/scull2 c $major 2
+  mknod /dev/scull3 c $major 3
+  ln -sf scull0 /dev/scull
+  chmod 664 /dev/scull[0-3]
+
+  rm -f /dev/scullpipe[0-3]
+  mknod /dev/scullpipe0 c $major 4
+  mknod /dev/scullpipe1 c $major 5
+  mknod /dev/scullpipe2 c $major 6
+  mknod /dev/scullpipe3 c $major 7
+  ln -sf scullpipe0 /dev/scullpipe
+  chmod 664 /dev/scullpipe[0-3]
+
+  rm -f /dev/scullsingle
+  mknod /dev/scullsingle c $major 8
+  chmod 664 /dev/scullsingle
+
+  rm -f /dev/sculluid
+  mknod /dev/sculluid c $major 9
+  chmod 664 /dev/sculluid
+
+  rm -f /dev/scullwuid
+  mknod /dev/scullwuid c $major 10
+  chmod 664 /dev/scullwuid
+
+  rm -f /dev/scullpriv
+  mknod /dev/scullpriv c $major 11
+  chmod 664 /dev/scullpriv
+}
+
+scull_unload() {
+  echo "Unloading scull kernel module"
+
+  rmmod scull
+
+  rm -f /dev/${device} /dev/${device}[0-3] 
+  rm -f /dev/${device}priv
+  rm -f /dev/${device}pipe /dev/${device}pipe[0-3]
+  rm -f /dev/${device}single
+  rm -f /dev/${device}uid
+  rm -f /dev/${device}wuid
+}
+
+case "$1" in
+  start)
+    echo "Loading ldd kernel modules"
+
+    faulty_load
+
+    scull_load
+
+    modprobe hello
+
+    ;;
+  stop)
+    echo "Unloading ldd kernel modules"
+
+    faulty_unload
+
+    scull_unload
+    
+    rmmod hello
+
+    ;;
+  *)
+    echo "Usage: $0 {start|stop}"
+  exit 1
+esac
+
+exit 0
